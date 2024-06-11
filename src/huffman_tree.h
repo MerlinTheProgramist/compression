@@ -1,6 +1,7 @@
 #pragma once
 #include "vlc_generator.h"
 #include <map>
+#include <memory>
 #include <unordered_map>
 #include <algorithm>
 
@@ -16,29 +17,29 @@ class HuffmanTree:VLCGenerator<S>{
     bool operator==(const Symbol& other)const{
       return other.s==this->s || (other.special && this->special);
     }
-    // special is before everything 
+    // special is after everything 
     /// this operator is used for hashmap only
     bool operator<(const Symbol& other) const{
-      return this->s<other.s || (this->special && !other.special);
+      return this->s<other.s || (!this->special && other.special);
     }
   };
 
   struct Node{
     /// if one symbol then its a leaf
     Symbol symbol;
-    bool is_right;
-    Node* left{nullptr};
-    Node* right{nullptr};
+    bool is_right{true};
+    std::unique_ptr<Node> left{nullptr};
+    std::unique_ptr<Node> right{nullptr};
     size_t probability{0};
 
     Node(Symbol symbol, size_t probability)
     :symbol{symbol}
     ,probability(probability)
     {}
-    Node(Node* left, Node* right)
+    Node(std::unique_ptr<Node> _left, std::unique_ptr<Node> _right)
     :symbol{0}
-    ,left{left}
-    ,right{right}
+    ,left{std::move(_left)}
+    ,right{std::move(_right)}
     ,probability(left->probability+right->probability){
       left->is_right=false;
       right->is_right=true;
@@ -47,12 +48,11 @@ class HuffmanTree:VLCGenerator<S>{
        // symbols.insert(symbols.end(), right->symbols.begin(), right->symbols.end());
     }
 
-    VarCode find(Symbol key){
-      VarCode code;
+    VarCode find(const Symbol& key) const{
       if(is_leaf())
         return (this->symbol==key)?VarCode{this->is_right}:VarCode{};
       else{
-        code = this->right->find(key);
+        VarCode code{this->right->find(key)};
         if(code.is_empty())
           code = this->left->find(key);
         if(!code.is_empty())
@@ -61,21 +61,22 @@ class HuffmanTree:VLCGenerator<S>{
       }
     }
         
-    bool is_leaf(){
-      return this->left==nullptr;
+    bool is_leaf() const{
+      return !this->left;
       // return symbols.size()==1;
-    }      
-    ~Node(){
-      if(!is_leaf())
-        delete left, delete right;
-    }
+    }   
+    // with unique_ptr there is no need for a destructor   
+    // ~Node(){
+    //   if(!is_leaf())
+    //     delete left, delete right;
+    // }
   };
 
   
   std::map<Symbol, size_t> symbol_table;
   const Symbol literal_symbol{0,true};
   size_t literal_count{1};
-  Node* root {nullptr};
+  std::unique_ptr<Node> root {nullptr};
   
   public:
     HuffmanTree(){
@@ -88,13 +89,13 @@ class HuffmanTree:VLCGenerator<S>{
       regenerate();
     }
 
-    /// return varcode, or empty if varcode is  
+    // returns standard varcode or a prefixed literal
     VarCode next(S symbol) override{
       VarCode code;
-      if(this->symbol_table.find(symbol)!=symbol_table.end())
+      if(this->symbol_table.find(Symbol{symbol})!=this->symbol_table.end())
         code = root->find(Symbol{symbol});
       else
-        code = root->find(literal_symbol);
+        code = root->find(literal_symbol) + VarCode(symbol);
 
       this->symbol_table[symbol]+=1;
       regenerate();    
@@ -103,34 +104,62 @@ class HuffmanTree:VLCGenerator<S>{
 
   private:
     void regenerate(){
-      delete root;
+      root.reset();
 
-      static const auto compare = [](Node* a, Node* b){
+      static const auto compare = [](const std::unique_ptr<Node>& a, const std::unique_ptr<Node>& b){
           return a->probability > b->probability;
       };
 
       // sort all current symbols based on thier probability
-      std::vector<Node*> sorted{};
-      sorted.push_back(new Node(literal_symbol, 1));
+      std::vector<std::unique_ptr<Node>> sorted{};
+      sorted.push_back(std::make_unique<Node>(literal_symbol, 0));
       
       for (auto itr = symbol_table.begin(); itr != symbol_table.end(); ++itr)
-        sorted.push_back(new Node(itr->first, itr->second));
+        sorted.push_back(std::make_unique<Node>(itr->first, itr->second));
       sort(sorted.begin(), sorted.end(), compare);
 
+      // std::cout << "sorted:\n";
+      // for(const auto& node : sorted)
+      //   std::cout << node->probability << ',';
+      // std::cout << std::endl;
+
+      
       // create Huffman tree
       while(sorted.size()>1){
-        Node* right = sorted.back(); 
+        std::unique_ptr<Node> right{ std::move(sorted.back())}; 
         sorted.pop_back();
-        Node* new_node = new Node(right, sorted.back()); 
+
+        std::unique_ptr<Node> new_node{ std::make_unique<Node>(std::move(right), std::move(sorted.back()))}; 
         sorted.pop_back();
 
         sorted.insert(
           std::upper_bound(sorted.begin(), sorted.end(), new_node, compare),
-          new_node
+          std::move(new_node)
         );
       }
       // set root
-      root = sorted.front();
+      root = std::move(sorted.front());
     }
 };
+
+inline void vlc_test(){
+  {
+    VarCode code{"0011101"_vlc};
+    code.push(true);
+    std::cout << code.bit_size() << std::endl;
+    std::cout << code << std::endl;
+    assert(code.bit_size()==8);
+    assert(code == "00111011"_vlc);
+  }
+  VarCode code{};
+  code.push(1);
+  code.push(0);
+  code.push(1);
+  std::cout << code << std::endl;
+  assert(code=="101"_vlc);
+  code.extend_by("0001110"_vlc);
+  std::cout << code << std::endl;
+  assert(code=="1010001110"_vlc);
+}
+
 

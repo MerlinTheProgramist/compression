@@ -19,19 +19,19 @@ TARGET   = uwu
 
 CC       = g++ 
 # compiling flags here
-CFLAGS   = -O3 -std=c++17 -Wall -Wextra -Wfloat-equal -Wundef -Wshadow=compatible-local -Wpointer-arith -Winit-self -no-pie
+CFLAGS   = -std=c++17 -Wall -Wextra -Wfloat-equal -Wundef -Wshadow=compatible-local -Wpointer-arith -Winit-self 
 
 DEBUG_CFLAGS = -ggdb -fsanitize=address -fsanitize=undefined
+RELEASE_CFLAGS = -O3
 # -fsanitize=thread
 
 LINKER   = g++ 
 # linking flags here
-LFLAGS   = -Wall -no-pie
 
 # change these to proper directories where each file should be
 SRCDIR   = src
 OBJDIR   = obj
-BINDIR   = build
+BINDIR   = target
 DBGDIR   = debug
 
 SOURCES  := $(filter-out $(SRCDIR)/test.cpp, $(wildcard $(SRCDIR)/*.cpp))
@@ -39,18 +39,22 @@ INCLUDES := $(wildcard $(SRCDIR)/*.h)
 OBJECTS  := $(SOURCES:$(SRCDIR)/%.cpp=$(OBJDIR)/%.o)
 rm       = rm -f
 
-debug: CFLAGS += $(DEBUG_CFLAGS)
-debug: LFLAGS += $(DEBUG_CFLAGS)
-debug: clean
-# debug: OBJECTS := $(SOURCES:$(SRCDIR)/%.cpp=$(OBJDIR)/dbg_%.o)
-debug: $(BINDIR)/$(TARGET)
 
+.PHONY: debug
+debug: CFLAGS += $(DEBUG_CFLAGS)
+# debug: OBJECTS := $(SOURCES:$(SRCDIR)/%.cpp=$(OBJDIR)/dbg_%.o)
+debug: build
+
+
+.PHONY: release
+release: CFLAGS += $(RELEASE_CFLAGS)
+release: build
 
 .PHONY: build
 build: $(BINDIR)/$(TARGET)
 
 $(BINDIR)/$(TARGET): $(OBJECTS)
-	@$(LINKER) $(OBJECTS) $(LFLAGS) -o$@
+	@$(LINKER) $(OBJECTS) $(CFLAGS) -o$@
 	@echo "Linking complete!"
 
 $(OBJECTS): $(OBJDIR)/%.o : $(SRCDIR)/%.cpp
