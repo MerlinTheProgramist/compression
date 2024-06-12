@@ -5,22 +5,28 @@
 #include <unordered_map>
 #include <algorithm>
 
-template<typename S=char>
-class HuffmanTree:VLCGenerator<S>{
+template<typename S=char, typename P=double>
+class HuffmanTree: public VLCGenerator<S,P>{
+  enum class Special{
+    Literal,
+    Reset,
+    None,
+  };
+  
   struct Symbol{
     S s;
-    bool special{false};
-    Symbol(S s, bool special=false):s{s},special{special}{}
+    Special special{Special::None};
+    Symbol(S s, Special special=Special::None):s{s},special{special}{}
     operator S(){
       return s;
     }
     bool operator==(const Symbol& other)const{
-      return other.s==this->s || (other.special && this->special);
+      return other.s==this->s || (this->special!=Special::None && other.special==this->special);
     }
     // special is after everything 
     /// this operator is used for hashmap only
     bool operator<(const Symbol& other) const{
-      return this->s<other.s || (!this->special && other.special);
+      return this->s<other.s;
     }
   };
 
@@ -60,6 +66,9 @@ class HuffmanTree:VLCGenerator<S>{
         return code;
       }
     }
+
+    size_t sum_vlc_lenghts() const{
+    }
         
     bool is_leaf() const{
       return !this->left;
@@ -74,9 +83,13 @@ class HuffmanTree:VLCGenerator<S>{
 
   
   std::map<Symbol, size_t> symbol_table;
-  const Symbol literal_symbol{0,true};
+  const Symbol literal_symbol{0,Special::Literal};
   size_t literal_count{1};
   std::unique_ptr<Node> root {nullptr};
+
+  // entropy calculations
+  size_t total_entropy_symbols{0};
+  size_t total_entropy_size{0};
   
   public:
     HuffmanTree(){
@@ -86,22 +99,38 @@ class HuffmanTree:VLCGenerator<S>{
     void reset() override{
       symbol_table.clear();
       literal_count = 1;
+      total_entropy_symbols = 0;
+      total_entropy_size = 0;
       regenerate();
     }
 
     // returns standard varcode or a prefixed literal
     VarCode next(S symbol) override{
-      VarCode code;
-      if(this->symbol_table.find(Symbol{symbol})!=this->symbol_table.end())
-        code = root->find(Symbol{symbol});
-      else
-        code = root->find(literal_symbol) + VarCode(symbol);
+      total_entropy_symbols+=1;
 
+      VarCode code;
+      if(this->symbol_table.find(Symbol{symbol})!=this->symbol_table.end()){
+        code = root->find(Symbol{symbol});
+
+        // remove last bit (its the root), but only when its not the only one (not the root itself)
+        if(code.bit_size()>1)
+          code.pop_bit();
+
+        total_entropy_size+=code.bit_size();
+      }else{ // output literal symbol with the symbol itself
+        code = root->find(literal_symbol);
+        total_entropy_size+=code.bit_size();
+        code += VarCode(symbol);
+      }
+    
       this->symbol_table[symbol]+=1;
       regenerate();    
       return code;
     }
 
+    P get_average_output_entropy(){
+      return static_cast<double>(total_entropy_size)/total_entropy_symbols;
+    }
   private:
     void regenerate(){
       root.reset();
@@ -141,25 +170,4 @@ class HuffmanTree:VLCGenerator<S>{
       root = std::move(sorted.front());
     }
 };
-
-inline void vlc_test(){
-  {
-    VarCode code{"0011101"_vlc};
-    code.push(true);
-    std::cout << code.bit_size() << std::endl;
-    std::cout << code << std::endl;
-    assert(code.bit_size()==8);
-    assert(code == "00111011"_vlc);
-  }
-  VarCode code{};
-  code.push(1);
-  code.push(0);
-  code.push(1);
-  std::cout << code << std::endl;
-  assert(code=="101"_vlc);
-  code.extend_by("0001110"_vlc);
-  std::cout << code << std::endl;
-  assert(code=="1010001110"_vlc);
-}
-
 

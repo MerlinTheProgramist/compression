@@ -22,10 +22,12 @@ public:
   VarCode();
   VarCode(std::initializer_list<bool> vals);
   /// 
+  const std::vector<D>& get_underlying_data() const;
   bool is_empty() const;
   size_t bit_size() const;
   void extend_by(const VarCode& other);
   void push(bool bit);
+  void pop_bit();
 
   bool operator==(const VarCode& other) const;
 
